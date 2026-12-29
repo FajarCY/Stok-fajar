@@ -1,0 +1,211 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STAFF
+  BOSS
+}
+
+enum BatchRiskStatus {
+  AMAN
+  WASPADA_H14
+  KRITIS_H7
+  DARURAT_H3
+  LEWAT_KEDALUWARSA
+}
+
+enum DraftStatus {
+  PENDING_STAFF
+  PENDING_BOSS
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum PromoStatus {
+  SCHEDULED
+  LIVE
+  SOLD_OUT
+  EXPIRED
+}
+
+enum ClaimStatus {
+  CLAIMED
+  PICKED_UP
+  EXPIRED_PICKUP
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      UserRole @default(STAFF)
+  createdAt DateTime @default(now())
+}
+
+model StoreSettings {
+  id               String   @id @default("default")
+  storeName        String   @default("Stokita Bakery & Kitchen")
+  storeAddress     String   @default("Jl. Pajajaran No. 48, Bogor")
+  bossEmail        String   @default("boss@stokita.id")
+  warHourWib       Int      @default(16)
+  warEndHourWib    Int      @default(21)
+  whatsappNumber   String   @default("6281234567890")
+  telegramChannel  String   @default("@stokita_rescue")
+  updatedAt        DateTime @updatedAt
+}
+
+model Product {
+  id           String           @id @default(cuid())
+  sku          String           @unique
+  name         String
+  category     String
+  unit         String           @default("pcs")
+  normalPrice  Int
+  hpp          Int
+  floorPrice   Int
+  imageUrl     String?
+  isActive     Boolean          @default(true)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  batches      InventoryBatch[]
+}
+
+model InventoryBatch {
+  id                String          @id @default(cuid())
+  productId         String
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchCode         String          @unique
+  qtyInitial        Int
+  qtyRemaining      Int
+  unitsSold7d       Int             @default(0)
+  expiryDate        DateTime
+  daysToExpiry      Int             @default(0)
+  riskStatus        BatchRiskStatus @default(AMAN)
+  isPreSlowMoving   Boolean         @default(false)
+  restockHold       Boolean         @default(false)
+  projectedDaysLeft Float?
+  notes             String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  promoDrafts       PromoDraft[]
+}
+
+model AgentRun {
+  id          String      @id @default(cuid())
+  prompt      String
+  triggeredBy String
+  status      String
+  isFallback  Boolean     @default(false)
+  lockKey     String?     @unique
+  durationMs  Int?
+  summary     String?
+  createdAt   DateTime    @default(now())
+  finishedAt  DateTime?
+  steps       AgentStep[]
+}
+
+model AgentStep {
+  id         String   @id @default(cuid())
+  runId      String
+  run        AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stepOrder  Int
+  toolName   String
+  inputJson  String
+  outputJson String
+  isValid    Boolean  @default(true)
+  durationMs Int      @default(0)
+  createdAt  DateTime @default(now())
+}
+
+model PromoDraft {
+  id             String          @id @default(cuid())
+  batchId        String
+  batch          InventoryBatch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  agentRunId     String?
+  bundleTitle    String
+  qtyAllocated   Int
+  normalTotal    Int
+  suggestedPrice Int
+  finalPrice     Int
+  totalHpp       Int
+  discountPct    Int
+  sellRiskRatio  Float
+  releaseAt      DateTime
+  endsAt         DateTime
+  aiRationale    String
+  status         DraftStatus     @default(PENDING_STAFF)
+  reviewedBy     String?
+  rejectionReason String?
+  idempotencyKey String?         @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  approvalTokens ApprovalToken[]
+  activePromo    ActivePromo?
+}
+
+model ApprovalToken {
+  id                  String     @id @default(cuid())
+  draftId             String
+  draft               PromoDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  tokenHash           String     @unique
+  bossEmail           String
+  expiresAt           DateTime
+  consumedAt          DateTime?
+  decision            String?
+  confirmLossOverride Boolean    @default(false)
+  rejectionReason     String?
+  createdAt           DateTime   @default(now())
+}
+
+model ActivePromo {
+  id           String       @id @default(cuid())
+  draftId      String       @unique
+  draft        PromoDraft   @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  title        String
+  category     String
+  normalPrice  Int
+  rescuePrice  Int
+  discountPct  Int
+  stockTotal   Int
+  stockLeft    Int
+  releaseAt    DateTime
+  endsAt       DateTime
+  status       PromoStatus  @default(SCHEDULED)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  claims       ClaimOrder[]
+}
+
+model ClaimOrder {
+  id          String      @id @default(cuid())
+  promoId     String
+  promo       ActivePromo @relation(fields: [promoId], references: [id], onDelete: Cascade)
+  buyerName   String
+  qty         Int         @default(1)
+  totalPaid   Int
+  voucherCode String
+  claimCode   String      @unique
+  pickupPin   String      @default("0000")
+  claimStatus ClaimStatus @default(CLAIMED)
+  pickedUpAt  DateTime?
+  createdAt   DateTime    @default(now())
+}
+
+model WebhookLog {
+  id          String   @id @default(cuid())
+  channel     String
+  eventType   String
+  recipient   String
+  subject     String
+  payloadJson String
+  htmlPreview String?
+  status      String   @default("SIMULATED")
+  createdAt   DateTime @default(now())
+}
